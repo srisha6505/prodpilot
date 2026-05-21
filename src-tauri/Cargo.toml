@@ -1,0 +1,67 @@
+[package]
+name = "prodpilot"
+version = "0.1.0"
+description = "Polyglot project dashboard for /home/code/Production"
+authors = ["code.srisha@gmail.com"]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/code-srisha/prodpilot"
+
+[lib]
+name = "prodpilot_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+
+# serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+# fs walking + ignore rules
+walkdir = "2"
+ignore = "0.4"
+dirs = "5"
+
+# git — vendored libgit2 keeps build self-contained (slow first compile, no apt dep)
+git2 = { version = "0.19", default-features = false, features = ["vendored-libgit2"] }
+
+# async
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time"] }
+
+# errors
+anyhow = "1"
+thiserror = "1"
+
+# logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# time
+chrono = { version = "0.4", features = ["serde"] }
+
+# concurrency
+parking_lot = "0.12"
+once_cell = "1"
+
+[package.metadata.deb]
+maintainer = "code.srisha@gmail.com"
+copyright = "2026, code.srisha@gmail.com"
+license-file = ["../LICENSE", "0"]
+extended-description = """\
+A Linux-first polyglot project dashboard. Indexes every project under a
+configured root and surfaces git status, installed-package intelligence,
+zombie deps, and resumable agent sessions, with one-click open into
+editor + terminal + resumed Claude conversation."""
+section = "devel"
+priority = "optional"
+assets = [
+  ["target/release/prodpilot", "/usr/bin/", "755"],
+  ["icons/128x128.png", "/usr/share/icons/hicolor/128x128/apps/prodpilot.png", "644"],
+  ["icons/icon.png", "/usr/share/icons/hicolor/256x256/apps/prodpilot.png", "644"],
+]
