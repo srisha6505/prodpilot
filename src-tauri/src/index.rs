@@ -4,9 +4,10 @@ use crate::scan::scan_all_roots;
 use crate::types::ProjectSummary;
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndexSnapshot {
     pub projects: Vec<ProjectSummary>,
     pub indexed_at: DateTime<Utc>,
