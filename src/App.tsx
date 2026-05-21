@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar, TopBar } from './shell/Sidebar';
 import { Toaster } from './Toaster';
 import { ScreenProjects } from './screens/ScreenProjects';
@@ -10,14 +10,12 @@ import { Icon } from './components/icons';
 import { Button, THEMES } from './components/primitives';
 import { adaptProjects } from './lib/adapt';
 import { ipc } from './lib/ipc';
-import type { Route, Toast, UIProject, ProjectSummary } from './lib/types';
-
-const FALLBACK_AGO = 'just now';
+import type { Route, Toast, UIProject, ProjectSummary, UserState } from './lib/types';
 
 function relativeAgo(iso: string | null): string {
-  if (!iso) return FALLBACK_AGO;
+  if (!iso) return 'just now';
   const t = Date.parse(iso);
-  if (Number.isNaN(t)) return FALLBACK_AGO;
+  if (Number.isNaN(t)) return 'just now';
   const sec = Math.floor((Date.now() - t) / 1000);
   if (sec < 60) return `${sec}s ago`;
   const m = Math.floor(sec / 60);
@@ -35,7 +33,9 @@ export default function App() {
   const [indexedAt, setIndexedAt] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [projects, setProjects] = useState<UIProject[]>([]);
+  const [userState, setUserState] = useState<UserState>({ starred: [], labels: {}, last_opened: [] });
   const [loadError, setLoadError] = useState<string | null>(null);
+  const stateDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [theme, setTheme] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('pp_theme');
@@ -88,8 +88,9 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const list = await ipc.listProjects();
+        const [list, st] = await Promise.all([ipc.listProjects(), ipc.getState()]);
         if (cancelled) return;
+        setUserState(st);
         applySnapshot(list, new Date().toISOString());
       } catch (e) {
         if (cancelled) return;
@@ -99,12 +100,25 @@ export default function App() {
     return () => { cancelled = true; };
   }, [applySnapshot]);
 
+  const persistState = useCallback((next: UserState) => {
+    setUserState(next);
+    if (stateDebounce.current) clearTimeout(stateDebounce.current);
+    stateDebounce.current = setTimeout(() => {
+      ipc.setState(next).catch((e) => pushToast({ kind: 'err', text: `state save failed: ${e}` }));
+    }, 300);
+  }, [pushToast]);
+
   const toggleStar = useCallback((name: string) => {
     setProjects((ps) => ps.map((p) => (p.name === name ? { ...p, starred: !p.starred } : p)));
-    // TODO[backend]: persist via ipc.setState() once UserState wiring is finalized
-  }, []);
+    const proj = projects.find((p) => p.name === name);
+    if (!proj) return;
+    const isStarred = userState.starred.includes(proj.path);
+    const nextStarred = isStarred
+      ? userState.starred.filter((p) => p !== proj.path)
+      : [...userState.starred, proj.path];
+    persistState({ ...userState, starred: nextStarred });
+  }, [projects, userState, persistState]);
 
-  // TODO[backend]: replace with ipc.openInEditor / ipc.openTerminalWithClaude
   const openProject = useCallback(async (name: string, mode: string) => {
     if (mode === 'navigate') {
       setRoute({ name: 'project', params: { name } });
@@ -138,7 +152,6 @@ export default function App() {
     }
   }, [projects, pushToast]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;

@@ -2777,6 +2777,7 @@ dependencies = [
  "ignore",
  "once_cell",
  "parking_lot",
+ "regex",
  "serde",
  "serde_json",
  "tauri",

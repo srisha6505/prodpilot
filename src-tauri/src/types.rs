@@ -127,3 +127,126 @@ pub struct UserState {
     pub labels: std::collections::HashMap<PathBuf, String>,
     pub last_opened: Vec<PathBuf>,
 }
+
+/* ──────────── Agents ──────────── */
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentSession {
+    pub agent: String, // "Claude" for now
+    pub session_id: String,
+    pub title: String,
+    pub started_at: Option<DateTime<Utc>>,
+    pub last_activity_at: Option<DateTime<Utc>>,
+    pub message_count: u32,
+}
+
+/* ──────────── Packages ──────────── */
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DepKind {
+    Direct,
+    Transitive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DepStatus {
+    /// Imported anywhere in source.
+    Used,
+    /// Transitive and not imported.
+    UnusedTx,
+    /// Direct dep that's never imported.
+    Zombie,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackageRef {
+    pub file: PathBuf,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledPackage {
+    pub name: String,
+    pub version: String,
+    pub kind: DepKind,
+    pub status: DepStatus,
+    pub uses: u32,
+    pub refs: Vec<PackageRef>,
+    pub ecosystem: Language,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PackageStats {
+    pub total: u32,
+    pub direct: u32,
+    pub transitive: u32,
+    pub zombie: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackagesReport {
+    pub packages: Vec<InstalledPackage>,
+    pub stats: PackageStats,
+}
+
+/* ──────────── Diff ──────────── */
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffLineKind {
+    Add,
+    Del,
+    Ctx,
+    Hunk,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub n: Option<u32>,
+    pub sign: String,
+    pub text: String,
+}
+
+/* ──────────── Redundancy ──────────── */
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RedundancyVersionDetail {
+    pub v: String,
+    pub projects: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RedundancySeverity {
+    Low,
+    Med,
+    High,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RedundancyEntry {
+    pub name: String,
+    /// Display string: single version like "2.5.1" or "⚠ N vers" if skew.
+    pub versions: String,
+    pub version_count: u32,
+    pub projects: Vec<String>,
+    pub project_count: u32,
+    /// Human-readable disk usage like "1.2 GB", or "—" if unknown.
+    pub disk: String,
+    /// Human-readable savings like "140 MB", or "—" if none.
+    pub savings: String,
+    pub skew: bool,
+    pub severity: RedundancySeverity,
+    pub detail: Vec<RedundancyVersionDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RedundancyReport {
+    pub entries: Vec<RedundancyEntry>,
+    pub total_disk: String,
+    pub total_savings: String,
+    pub skew_count: u32,
+}

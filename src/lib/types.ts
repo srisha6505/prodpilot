@@ -89,6 +89,77 @@ export interface UserState {
   last_opened: string[];
 }
 
+/* ──────────── Agents ──────────── */
+export interface AgentSession {
+  agent: string;
+  session_id: string;
+  title: string;
+  started_at: string | null;
+  last_activity_at: string | null;
+  message_count: number;
+}
+
+/* ──────────── Packages ──────────── */
+export type DepKind = 'direct' | 'transitive';
+export type DepStatus = 'used' | 'unused-tx' | 'zombie';
+export interface PackageRef {
+  file: string;
+  line: number;
+}
+export interface InstalledPackage {
+  name: string;
+  version: string;
+  kind: DepKind;
+  status: DepStatus;
+  uses: number;
+  refs: PackageRef[];
+  ecosystem: Language;
+}
+export interface PackageStats {
+  total: number;
+  direct: number;
+  transitive: number;
+  zombie: number;
+}
+export interface PackagesReport {
+  packages: InstalledPackage[];
+  stats: PackageStats;
+}
+
+/* ──────────── Diff ──────────── */
+export type DiffLineKind = 'add' | 'del' | 'ctx' | 'hunk';
+export interface DiffLine {
+  kind: DiffLineKind;
+  n: number | null;
+  sign: string;
+  text: string;
+}
+
+/* ──────────── Redundancy ──────────── */
+export interface RedundancyVersionDetail {
+  v: string;
+  projects: string[];
+}
+export type RedundancySeverity = 'low' | 'med' | 'high';
+export interface RedundancyEntry {
+  name: string;
+  versions: string;
+  version_count: number;
+  projects: string[];
+  project_count: number;
+  disk: string;
+  savings: string;
+  skew: boolean;
+  severity: RedundancySeverity;
+  detail: RedundancyVersionDetail[];
+}
+export interface RedundancyReport {
+  entries: RedundancyEntry[];
+  total_disk: string;
+  total_savings: string;
+  skew_count: number;
+}
+
 /* ──────────── UI-side shapes (post-adaptation) ──────────── */
 
 export type StatusKind = 'ok' | 'warn' | 'err' | 'muted';

@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/icons';
-import { Badge, Button, IconButton, Segmented, ThemeTile, THEMES, Toggle } from '../components/primitives';
+import {
+  Badge, Button, IconButton, Segmented, ThemeTile, THEMES, Toggle,
+} from '../components/primitives';
+import { ipc } from '../lib/ipc';
+import type { Config } from '../lib/types';
 
-type Toaster = (t: { kind: 'info' | 'success'; text: string }) => void;
+type Toaster = (t: { kind: 'info' | 'success' | 'err' | 'warn'; text: string }) => void;
 
 interface Props { onToast?: Toaster }
 
@@ -47,49 +51,118 @@ export function ScreenSettings({ onToast }: Props) {
 }
 
 function SettingsRoots({ onToast }: Props) {
-  const [roots, setRoots] = useState([
-    { path: '/home/code/Production', count: 12, indexed: '2m ago' },
-  ]);
-  const [ignored, setIgnored] = useState([
-    'node_modules', '.venv', 'target', 'dist', 'build', '__pycache__', '.git',
-  ]);
+  const [config, setConfig] = useState<Config | null>(null);
+  const [newRoot, setNewRoot] = useState('');
+  const [newPattern, setNewPattern] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    ipc.getConfig().then((c) => { if (!cancelled) setConfig(c); }).catch((e) => onToast?.({ kind: 'err', text: String(e) }));
+    return () => { cancelled = true; };
+  }, []);
+
+  const save = async (next: Config) => {
+    setConfig(next);
+    try {
+      await ipc.setConfig(next);
+      onToast?.({ kind: 'success', text: 'Config saved + re-scanned.' });
+    } catch (e) {
+      onToast?.({ kind: 'err', text: String(e) });
+    }
+  };
+
+  if (!config) {
+    return (
+      <div className="empty">
+        <span className="spin"><Icon name="loader" size={20} /></span>
+        <div className="body">Loading config…</div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="row" style={{ marginBottom: 16 }}>
         <h2 className="h2">Indexed roots</h2>
         <div style={{ flex: 1 }} />
-        <Button variant="primary" icon="plus" onClick={() => onToast?.({ kind: 'success', text: 'Root added.' })}>Add root</Button>
       </div>
-      <div className="settings-card" style={{ marginBottom: 32 }}>
-        {roots.map((r) => (
-          <div key={r.path} className="settings-row">
+      <div className="settings-card" style={{ marginBottom: 16 }}>
+        {config.roots.length === 0 ? (
+          <div className="settings-row"><span className="muted">No roots configured.</span></div>
+        ) : config.roots.map((r) => (
+          <div key={r} className="settings-row">
             <Icon name="folder" size={16} style={{ color: 'var(--text-secondary)' }} />
             <div className="label-block">
-              <div className="l mono">{r.path}</div>
-              <div className="sub">{r.count} projects · indexed {r.indexed}</div>
+              <div className="l mono">{r}</div>
+              <div className="sub">indexed on refresh</div>
             </div>
-            <IconButton name="refresh" size="sm" label="Re-scan" />
-            <IconButton name="edit"    size="sm" label="Edit"    />
-            <IconButton name="trash"   size="sm" label="Remove"  onClick={() => setRoots((rs) => rs.filter((x) => x.path !== r.path))} />
+            <IconButton
+              name="trash"
+              size="sm"
+              label="Remove"
+              onClick={() => save({ ...config, roots: config.roots.filter((x) => x !== r) })}
+            />
           </div>
         ))}
+      </div>
+      <div className="settings-card" style={{ marginBottom: 32 }}>
+        <div className="settings-row">
+          <input
+            className="input mono"
+            placeholder="/absolute/path/to/parent/dir"
+            value={newRoot}
+            onChange={(e) => setNewRoot(e.currentTarget.value)}
+            style={{ flex: 1 }}
+          />
+          <Button
+            variant="primary"
+            icon="plus"
+            onClick={() => {
+              const v = newRoot.trim();
+              if (!v) return;
+              save({ ...config, roots: [...config.roots, v] });
+              setNewRoot('');
+            }}
+          >Add root</Button>
+        </div>
       </div>
 
       <div className="row" style={{ marginBottom: 16 }}>
         <h3 className="h3">Ignored patterns</h3>
         <div style={{ flex: 1 }} />
-        <Button variant="secondary" size="sm" icon="plus">Add pattern</Button>
       </div>
       <div className="settings-card">
         <div className="settings-row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          {ignored.map((p) => (
+          {config.ignore.map((p) => (
             <span key={p} className="chip">
               {p}
-              <span style={{ marginLeft: 4, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }} onClick={() => setIgnored((xs) => xs.filter((x) => x !== p))}>
+              <span
+                style={{ marginLeft: 4, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }}
+                onClick={() => save({ ...config, ignore: config.ignore.filter((x) => x !== p) })}
+              >
                 <Icon name="x" size={10} />
               </span>
             </span>
           ))}
+        </div>
+        <div className="settings-row">
+          <input
+            className="input mono"
+            placeholder="pattern (e.g. *-archived)"
+            value={newPattern}
+            onChange={(e) => setNewPattern(e.currentTarget.value)}
+            style={{ flex: 1 }}
+          />
+          <Button
+            variant="secondary"
+            icon="plus"
+            onClick={() => {
+              const v = newPattern.trim();
+              if (!v) return;
+              save({ ...config, ignore: [...config.ignore, v] });
+              setNewPattern('');
+            }}
+          >Add pattern</Button>
         </div>
       </div>
     </>
@@ -97,66 +170,101 @@ function SettingsRoots({ onToast }: Props) {
 }
 
 function SettingsEditors({ onToast }: Props) {
-  const editors = [
-    { name: 'Zed',    path: '~/.local/bin/zed',     available: true,  isDefault: true  },
-    { name: 'VS Code',path: '/usr/local/bin/code',  available: false, isDefault: false },
-    { name: 'Helix',  path: '/usr/local/bin/hx',    available: false, isDefault: false },
-    { name: 'nvim',   path: '/usr/local/bin/nvim',  available: false, isDefault: false },
+  const KNOWN = [
+    { name: 'Zed',    bin: 'zed' },
+    { name: 'VS Code', bin: 'code' },
+    { name: 'Helix',  bin: 'helix' },
+    { name: 'Helix (hx)', bin: 'hx' },
+    { name: 'nvim',   bin: 'nvim' },
+    { name: 'vim',    bin: 'vim' },
   ];
-  const [defaultIdx, setDefault] = useState(0);
+  const [available, setAvailable] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<Config | null>(null);
+
+  const detect = () => {
+    setLoading(true);
+    Promise.all([ipc.detectEditors(), ipc.getConfig()])
+      .then(([avail, cfg]) => { setAvailable(avail); setConfig(cfg); })
+      .catch((e) => onToast?.({ kind: 'err', text: String(e) }))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { detect(); }, []);
+
+  const setDefault = async (bin: string) => {
+    if (!config) return;
+    const pref = [bin, ...config.editor_preference.filter((b) => b !== bin)];
+    const next = { ...config, editor_preference: pref };
+    setConfig(next);
+    try {
+      await ipc.setConfig(next);
+      onToast?.({ kind: 'success', text: `Default editor: ${bin}` });
+    } catch (e) {
+      onToast?.({ kind: 'err', text: String(e) });
+    }
+  };
+
+  const def = config?.editor_preference[0];
+
   return (
     <>
       <div className="row" style={{ marginBottom: 16 }}>
         <h2 className="h2">Editors</h2>
         <div style={{ flex: 1 }} />
-        <Button variant="secondary" icon="refresh" onClick={() => onToast?.({ kind: 'info', text: 'Re-detecting installed editors…' })}>Re-detect</Button>
+        <Button variant="secondary" icon="refresh" onClick={detect}>Re-detect</Button>
       </div>
-      <div className="settings-card" style={{ overflow: 'hidden' }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Editor</th>
-              <th>Path</th>
-              <th>Available</th>
-              <th style={{ textAlign: 'right' }}>Default</th>
-            </tr>
-          </thead>
-          <tbody>
-            {editors.map((e, i) => (
-              <tr key={e.name}>
-                <td style={{ fontWeight: 500 }}>{e.name}</td>
-                <td><span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>{e.path}</span></td>
-                <td>
-                  {e.available ? (
-                    <Badge variant="success" icon="checkCircle">Available</Badge>
-                  ) : (
-                    <Badge variant="neutral">Not found</Badge>
-                  )}
-                </td>
-                <td style={{ textAlign: 'right' }}>
-                  <Toggle on={defaultIdx === i} onChange={() => e.available && setDefault(i)} label="Default" />
-                </td>
+      {loading ? (
+        <div className="empty">
+          <span className="spin"><Icon name="loader" size={20} /></span>
+          <div className="body">Probing PATH…</div>
+        </div>
+      ) : (
+        <div className="settings-card" style={{ overflow: 'hidden' }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Editor</th>
+                <th>Binary</th>
+                <th>Available</th>
+                <th style={{ textAlign: 'right' }}>Default</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {KNOWN.map((e) => {
+                const isAvail = available.includes(e.bin);
+                return (
+                  <tr key={e.bin}>
+                    <td style={{ fontWeight: 500 }}>{e.name}</td>
+                    <td><span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>{e.bin}</span></td>
+                    <td>
+                      {isAvail
+                        ? <Badge variant="success" icon="checkCircle">on PATH</Badge>
+                        : <Badge variant="neutral">not found</Badge>}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Toggle on={def === e.bin} onChange={() => isAvail && setDefault(e.bin)} label="Default" />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }
 
-function SettingsAgents({ onToast }: Props) {
+function SettingsAgents({ onToast: _ }: Props) {
   const backends = [
-    { name: 'Claude', path: '~/.claude/projects', enabled: true  },
-    { name: 'Codex',  path: '~/.codex/sessions',  enabled: false },
-    { name: 'Aider',  path: '~/.aider/history',   enabled: false },
+    { name: 'Claude', path: '~/.claude/projects', enabled: true,  status: 'Live — readout from .jsonl files' },
+    { name: 'Codex',  path: '—',                  enabled: false, status: 'Not wired yet' },
+    { name: 'Aider',  path: '—',                  enabled: false, status: 'Not wired yet' },
   ];
   return (
     <>
       <div className="row" style={{ marginBottom: 16 }}>
         <h2 className="h2">Agent backends</h2>
-        <div style={{ flex: 1 }} />
-        <Button variant="primary" icon="plus" onClick={() => onToast?.({ kind: 'success', text: 'Backend added.' })}>Add backend</Button>
       </div>
       <div className="settings-card">
         {backends.map((b) => (
@@ -165,10 +273,9 @@ function SettingsAgents({ onToast }: Props) {
             <div className="label-block">
               <div className="l">{b.name}</div>
               <div className="sub mono">{b.path}</div>
+              <div className="sub">{b.status}</div>
             </div>
             <Badge variant={b.enabled ? 'success' : 'neutral'}>{b.enabled ? 'Enabled' : 'Disabled'}</Badge>
-            <IconButton name="edit"  size="sm" label="Edit" />
-            <IconButton name="trash" size="sm" label="Remove" />
           </div>
         ))}
       </div>
@@ -279,7 +386,6 @@ function SettingsAbout({ onToast }: Props) {
             <div className="l">Version</div>
             <div className="sub mono">0.1.0</div>
           </div>
-          <Button variant="secondary" size="sm" icon="copy">Copy</Button>
         </div>
         <div className="settings-row">
           <div className="label-block">
@@ -292,14 +398,13 @@ function SettingsAbout({ onToast }: Props) {
             <div className="l">Source</div>
             <div className="sub mono">github.com/code-srisha/prodpilot</div>
           </div>
-          <Button variant="secondary" size="sm" icon="github">Open on GitHub</Button>
         </div>
         <div className="settings-row">
           <div className="label-block">
             <div className="l">Logs</div>
-            <div className="sub mono">~/.local/share/prodpilot/logs</div>
+            <div className="sub mono">~/.local/share/prodpilot/</div>
           </div>
-          <Button variant="secondary" size="sm" icon="folder" onClick={() => onToast?.({ kind: 'info', text: 'Opening log directory…' })}>Open</Button>
+          <Button variant="secondary" size="sm" icon="folder" onClick={() => onToast?.({ kind: 'info', text: 'Logs dir: ~/.local/share/prodpilot/' })}>Open</Button>
         </div>
       </div>
     </>

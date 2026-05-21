@@ -35,12 +35,16 @@ they must stay in sync.
 |---|---|---|---|
 | `listProjects()` | `list_projects` | `ProjectSummary[]` | `App.tsx` initial load |
 | `refreshAll()` | `refresh_all` | `IndexSnapshot` | Sidebar footer, top-bar refresh, `⌘R`, palette |
-| `getProjectDetail(path)` | `get_project_detail` | `ProjectDetail` | (Not yet called — see TODOs) |
-| `getConfig()` / `setConfig(cfg)` | `get_config` / `set_config` | `Config` | (Not yet called) |
-| `getState()` / `setState(st)` | `get_state` / `set_state` | `UserState` | (Not yet called) |
-| `detectEditors()` | `detect_editors` | `string[]` | (Not yet called) |
+| `getProjectDetail(path)` | `get_project_detail` | `ProjectDetail` | `ScreenProject` on mount → commits + dirty files |
+| `getFileDiff(path, file)` | `get_file_diff` | `DiffLine[]` | `GitTab` when active file changes |
+| `listAgentSessions(path)` | `list_agent_sessions` | `AgentSession[]` | `AgentsTab` — reads `~/.claude/projects/<encoded>/*.jsonl` |
+| `getInstalledPackages(path)` | `get_installed_packages` | `PackagesReport` | `PackagesTab` — walks `.venv` / `Cargo.lock` / `node_modules` |
+| `getRedundancyReport()` | `get_redundancy_report` | `RedundancyReport` | `ScreenRedundancy` — cross-project package join |
+| `getConfig()` / `setConfig(cfg)` | `get_config` / `set_config` | `Config` / `IndexSnapshot` | `SettingsRoots`, `SettingsEditors` — add/remove roots+patterns triggers re-scan |
+| `getState()` / `setState(st)` | `get_state` / `set_state` | `UserState` / `void` | `App.tsx` — toggleStar persists with 300ms debounce |
+| `detectEditors()` | `detect_editors` | `string[]` | `SettingsEditors` — shows which editors are on PATH |
 | `openInEditor(editor, path)` | `open_in_editor` | `void` | Project card "Open" split button |
-| `openTerminalWithClaude(path)` | `open_terminal_with_claude` | `void` | "Open" split button (claude --continue) |
+| `openTerminalWithClaude(path)` | `open_terminal_with_claude` | `void` | "Open" split button (claude --continue), Agents tab |
 
 ### Adaptation pipeline (live)
 
@@ -62,82 +66,49 @@ Anything not derivable from `ProjectSummary` is left empty (empty-state UI
 will show), unless `adaptProject(p, { withMocks: true })` is passed — that
 flag is **only used for demos**, never in shipping App.tsx.
 
-## TODOs (still mocked — gated on backend work)
+## Remaining TODOs
 
-Each item below has a corresponding `TODO[backend]` comment in the code.
-Grep for them once the matching command lands and switch over.
+Everything else from the original wiring doc is now live (see the table above).
+What's still mock or stubbed:
 
-### Project detail (Phase 2 partial)
+### Diff: per-file +/- counts (cosmetic)
 
-- `ProjectDetail.recent_commits` and `dirty_files` **are already returned by**
-  `get_project_detail`, but **the frontend doesn't fetch detail yet** —
-  `ScreenProject` reads from the cached `ProjectSummary` only.
-  - **Action:** in `ScreenProject`, on mount call `ipc.getProjectDetail(project.path)`
-    and merge `recent_commits` / `dirty_files` into the local UIProject.
-  - **Files:** `src/screens/ScreenProject.tsx`, `src/lib/adapt.ts`
+- The "Changed files" list shows `+0 -0` for every row. The actual diff body
+  is now real (from `getFileDiff`), but the summary counts in the file tree
+  aren't computed.
+- **Action:** extend `git::dirty_files` to also return adds/dels per file
+  (via libgit2 `Diff::stats_per_file`), surface in `DirtyFile`, and use
+  in `STATUS_TO_STAT` mapping.
 
-### Diff content (Phase 2.5)
+### Tree-sitter inverted index for Rust + Node (Phase 4 upgrade)
 
-- The Git tab diff body is hard-coded to `MOCK_DIFF_ASR`.
-  - **Action:** add a `get_file_diff(path, file)` Tauri command that returns
-    diff hunks (`Vec<DiffHunk>`); replace `MOCK_DIFF_ASR` usage.
-  - **Files:** add `src-tauri/src/git.rs::file_diff()` + new command, then
-    fetch from `ScreenProject.GitTab` when `activeFile` changes.
+- Python inverted index is real (regex over `.py` files), but Rust and Node
+  packages report `uses = 0` and no zombies.
+- **Action:** add tree-sitter-rust and tree-sitter-typescript grammars,
+  parse `use crate::…` and `import X from 'foo'` and union into the same
+  `PackageRef[]` shape as Python.
+- **Files:** new `src-tauri/src/imports/` module.
 
-### Packages panel (Phase 3 + 4)
+### Real per-wheel disk sizes
 
-- `UIProject.packages` and `pkgStats` are empty in real data; the Packages
-  tab will show "No packages indexed".
-  - **Action (Phase 3 — installed list only):** new Tauri command
-    `get_installed_packages(path)` that reads `<.venv>/lib/python*/site-packages/*.dist-info/METADATA`,
-    `Cargo.lock`, `node_modules/*/package.json`, etc.
-  - **Action (Phase 4 — inverted index + zombies):** new command
-    `get_inverted_index(path)` driven by tree-sitter (see task #5).
-  - **Files:** new `src-tauri/src/imports/`, `src-tauri/src/packages.rs`; then
-    `src/screens/ScreenProject.tsx::PackagesTab` switches off mock.
+- `redundancy::report` estimates disk at 20MB per wheel — wildly inaccurate
+  for torch (~2GB) and noise for tiny libs.
+- **Action:** for Python, sum `du -s` of the `<dist-info>/` directory plus the
+  installed top-level packages (parsed from `RECORD`). For Rust/Node, use the
+  on-disk size of the registry/node_modules subtree.
 
-### Agents panel (Phase 5)
+### Claude session resume by id
 
-- `UIProject.sessions` is empty in real data.
-  - **Action:** new Tauri command `list_agent_sessions(path)` that walks
-    `~/.claude/projects/<encoded-path>/*.jsonl` and reads first/last message
-    timestamps + first user msg as title.
-  - **Files:** `src-tauri/src/agents.rs::claude::list_sessions()`, expose via
-    `commands.rs`, then `ScreenProject.AgentsTab` reads it.
-- "Resume session" should call something like `open_terminal_with_claude_session(path, session_id)`
-  instead of the unparameterized `--continue` we have today.
+- Today "resume session" runs `claude --continue` which picks the most recent
+  session in cwd. Useful but coarse.
+- **Action:** add a `open_terminal_with_claude_session(path, session_id)` command
+  that runs `claude --resume <session_id>`.
 
-### Redundancy view (Phase 7)
+### Custom labels + per-project notes persistence
 
-- `ScreenRedundancy` reads `MOCK_REDUNDANCY` entirely.
-  - **Action:** new Tauri command `get_redundancy_report()` that joins the
-    installed-package facts (Phase 3) across all indexed projects, computes
-    version skew, disk usage, and dedup savings.
-  - **Files:** new `src-tauri/src/redundancy.rs`, then
-    `src/screens/ScreenRedundancy.tsx` switches off mock.
-
-### User state (stars, labels, last-opened)
-
-- `toggleStar` in `App.tsx` updates local state only — does **not** persist.
-  - **Action:** debounce + call `ipc.setState({ ...userState, starred: [...] })`.
-  - Also seed `App.tsx` initial mount with `ipc.getState()` so stars survive
-    restart; `scan.rs` already plumbs `UserState.starred` into ProjectSummary.
-  - **Files:** `src/App.tsx` (toggleStar), state mgmt around it.
-
-### Editor detection in Settings (cosmetic now)
-
-- `SettingsEditors` shows hardcoded paths and availability.
-  - **Action:** on mount, call `ipc.detectEditors()` and reconcile with the
-    known list (`zed`, `code`, `helix`/`hx`, `nvim`).
-  - **Files:** `src/screens/ScreenSettings.tsx::SettingsEditors`.
-
-### Roots and ignore patterns in Settings
-
-- `SettingsRoots` uses local React state, not the backend config.
-  - **Action:** on mount, `ipc.getConfig()`; on add/remove,
-    `ipc.setConfig({ ...cfg, roots: [...] })`. Then `ipc.refreshAll()` to
-    re-scan with the new roots.
-  - **Files:** `src/screens/ScreenSettings.tsx::SettingsRoots`.
+- `ProjectSettingsTab` lets the user type a label and notes, but neither
+  persists yet.
+- **Action:** wire to `ipc.setState({ ...userState, labels: {...} })`.
 
 ## Conventions
 

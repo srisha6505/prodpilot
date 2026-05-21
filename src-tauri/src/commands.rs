@@ -1,10 +1,16 @@
+use crate::agents;
 use crate::config;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::index::{Index, IndexSnapshot};
 use crate::launcher;
+use crate::packages;
+use crate::redundancy;
 use crate::state;
-use crate::types::{Config, ProjectDetail, ProjectSummary, UserState};
+use crate::types::{
+    AgentSession, Config, DiffLine, PackagesReport, ProjectDetail, ProjectSummary,
+    RedundancyReport, UserState,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::State;
@@ -48,13 +54,38 @@ pub fn get_project_detail(
 }
 
 #[tauri::command]
+pub fn get_file_diff(path: String, file: String) -> AppResult<Vec<DiffLine>> {
+    git::file_diff(&PathBuf::from(path), &file)
+}
+
+#[tauri::command]
+pub fn list_agent_sessions(path: String) -> AppResult<Vec<AgentSession>> {
+    agents::list_sessions(&PathBuf::from(path))
+}
+
+#[tauri::command]
+pub fn get_installed_packages(path: String) -> AppResult<PackagesReport> {
+    packages::report(&PathBuf::from(path))
+}
+
+#[tauri::command]
+pub fn get_redundancy_report(index: State<Arc<Index>>) -> AppResult<RedundancyReport> {
+    let snap = index
+        .snapshot()
+        .ok_or_else(|| AppError::Other("index not ready".into()))?;
+    redundancy::report(&snap.projects)
+}
+
+#[tauri::command]
 pub fn get_config() -> AppResult<Config> {
     config::load()
 }
 
 #[tauri::command]
-pub fn set_config(cfg: Config) -> AppResult<()> {
-    config::save(&cfg)
+pub fn set_config(cfg: Config, index: State<Arc<Index>>) -> AppResult<IndexSnapshot> {
+    config::save(&cfg)?;
+    // Roots/ignores changed → re-scan immediately so the UI sees the effect.
+    index.refresh()
 }
 
 #[tauri::command]

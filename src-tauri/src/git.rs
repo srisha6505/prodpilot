@@ -1,7 +1,7 @@
 use crate::error::AppResult;
-use crate::types::{CommitRef, DirtyFile, FileStatus, GitSummary};
+use crate::types::{CommitRef, DiffLine, DiffLineKind, DirtyFile, FileStatus, GitSummary};
 use chrono::{DateTime, TimeZone, Utc};
-use git2::{Repository, Status, StatusOptions};
+use git2::{DiffOptions, Repository, Status, StatusOptions};
 use std::path::Path;
 
 pub fn summary(repo_path: &Path) -> AppResult<Option<GitSummary>> {
@@ -161,8 +161,66 @@ fn commit_to_ref(commit: git2::Commit) -> CommitRef {
     }
 }
 
+#[allow(dead_code)]
 pub fn last_commit_time(repo_path: &Path) -> Option<DateTime<Utc>> {
     let repo = Repository::open(repo_path).ok()?;
     let commit = repo.head().ok()?.peel_to_commit().ok()?;
     Utc.timestamp_opt(commit.time().seconds(), 0).single()
+}
+
+/// Return a flat list of diff lines for one file in the working tree vs HEAD.
+/// Untracked files surface as an all-add patch by reading the file contents.
+pub fn file_diff(repo_path: &Path, file_rel: &str) -> AppResult<Vec<DiffLine>> {
+    let repo = Repository::open(repo_path)?;
+
+    let mut opts = DiffOptions::new();
+    opts.pathspec(file_rel);
+    opts.include_untracked(true);
+    opts.show_untracked_content(true);
+    opts.context_lines(3);
+
+    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
+    let diff = repo.diff_tree_to_workdir_with_index(head_tree.as_ref(), Some(&mut opts))?;
+
+    let out: std::cell::RefCell<Vec<DiffLine>> = std::cell::RefCell::new(Vec::new());
+    diff.foreach(
+        &mut |_d, _p| true,
+        None,
+        Some(&mut |_d, hunk| {
+            let header = std::str::from_utf8(hunk.header()).unwrap_or("").trim_end().to_string();
+            out.borrow_mut().push(DiffLine {
+                kind: DiffLineKind::Hunk,
+                n: None,
+                sign: String::new(),
+                text: header,
+            });
+            true
+        }),
+        Some(&mut |_d, _h, line| {
+            let origin = line.origin();
+            let kind = match origin {
+                '+' => DiffLineKind::Add,
+                '-' => DiffLineKind::Del,
+                _ => DiffLineKind::Ctx,
+            };
+            let n = match origin {
+                '+' => line.new_lineno(),
+                '-' => line.old_lineno(),
+                _ => line.new_lineno().or(line.old_lineno()),
+            };
+            let text = std::str::from_utf8(line.content())
+                .unwrap_or("")
+                .trim_end_matches(|c| c == '\n' || c == '\r')
+                .to_string();
+            out.borrow_mut().push(DiffLine {
+                kind,
+                n,
+                sign: origin.to_string(),
+                text,
+            });
+            true
+        }),
+    )?;
+
+    Ok(out.into_inner())
 }
