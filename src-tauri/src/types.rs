@@ -105,9 +105,22 @@ pub struct Config {
 }
 
 impl Config {
+    /// Probe common project-directory locations under $HOME, falling back to
+    /// $HOME itself if none exist. The recursive scan in `scan.rs` will then
+    /// pick out actual projects by marker file.
     pub fn default_for_user() -> Self {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        let candidates = ["projects", "Projects", "code", "Code", "dev", "src", "workspace"];
+        let mut roots: Vec<PathBuf> = candidates
+            .iter()
+            .map(|s| home.join(s))
+            .filter(|p| p.is_dir())
+            .collect();
+        if roots.is_empty() {
+            roots.push(home);
+        }
         Self {
-            roots: vec![PathBuf::from("/home/code/Production")],
+            roots,
             ignore: vec![
                 "*.bak".into(),
                 "*-archived".into(),

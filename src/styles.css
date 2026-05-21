@@ -675,12 +675,29 @@ html, body {
 /* ─────────────────────── App shell ─────────────────────── */
 .app {
   display: grid;
-  grid-template-columns: var(--sidebar-w, 240px) 1fr;
+  /* Sidebar | 4px resize handle | main content. --sidebar-w is set inline. */
+  grid-template-columns: var(--sidebar-w, 240px) 4px 1fr;
   height: 100vh;
   min-width: 1024px;
   background: var(--bg-base);
 }
-.app.is-collapsed { --sidebar-w: 56px; }
+/* Note: --sidebar-w is set inline in App.tsx (collapsed → 56, else drag width). */
+
+/* ─────────────── Generic resize handle ─────────────── */
+.resize-handle {
+  background: var(--border-subtle);
+  cursor: col-resize;
+  transition: background var(--dur-fast) var(--ease);
+  user-select: none;
+  position: relative;
+  z-index: 5;
+}
+.resize-handle-vertical { width: 4px; height: 100%; }
+.resize-handle-horizontal { width: 100%; height: 4px; cursor: row-resize; }
+.resize-handle:hover { background: var(--border-strong); }
+.resize-handle:active { background: var(--accent); }
+.app.is-collapsed .resize-handle { pointer-events: none; cursor: default; background: var(--border-subtle); }
+.app.is-collapsed .resize-handle:hover { background: var(--border-subtle); }
 
 /* Sidebar */
 .sidebar {
@@ -711,12 +728,18 @@ html, body {
 }
 .sidebar-collapse {
   margin-left: auto;
-  opacity: 0;
+  opacity: 0.55;          /* faint but always findable */
   transition: opacity var(--dur-fast) var(--ease);
 }
 .sidebar:hover .sidebar-collapse,
+.sidebar-collapse:hover,
 .sidebar-collapse:focus-visible { opacity: 1; }
+
 .app.is-collapsed .sidebar-name { display: none; }
+/* When collapsed (56px) the logo + toggle won't both fit. Hide the logo
+   so the toggle has the whole header and remains clickable. */
+.app.is-collapsed .sidebar-logo { display: none; }
+.app.is-collapsed .sidebar-header { justify-content: center; padding: 0; gap: 0; }
 .app.is-collapsed .sidebar-collapse { opacity: 1; margin-left: 0; }
 
 .sidebar-scroll {
@@ -732,6 +755,16 @@ html, body {
   color: var(--text-muted);
 }
 .app.is-collapsed .sidebar-section-label { display: none; }
+
+/* Empty-state placeholder text inside sidebar sections.
+   Hidden when sidebar is collapsed so the text doesn't bleed past the 56px column. */
+.sidebar-empty {
+  padding: 4px 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.3;
+}
+.app.is-collapsed .sidebar-empty { display: none; }
 
 .nav-item {
   display: flex;
@@ -1023,11 +1056,12 @@ html, body {
 /* Vertical tabs sub-sidebar */
 .subview {
   display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: var(--space-6);
+  /* vtabs | 4px resize handle | content. --vtab-w set inline. */
+  grid-template-columns: var(--vtab-w, 200px) 4px 1fr;
   margin-top: var(--space-4);
   min-height: 0;
 }
+.subview > .subview-content { padding-left: var(--space-3); min-width: 0; }
 .vtabs {
   display: flex; flex-direction: column;
   border-right: 1px solid var(--border-subtle);
@@ -1065,7 +1099,7 @@ html, body {
 
 .git-split {
   display: grid;
-  grid-template-columns: 320px 4px 1fr;
+  grid-template-columns: var(--git-files-w, 320px) 4px 1fr;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
@@ -1118,8 +1152,10 @@ html, body {
   background: var(--border-default);
   cursor: col-resize;
   transition: background var(--dur-fast) var(--ease);
+  user-select: none;
 }
 .git-handle:hover { background: var(--border-strong); }
+.git-handle:active { background: var(--accent); }
 
 .git-diff { display: flex; flex-direction: column; min-width: 0; }
 .diff-body {
@@ -1289,8 +1325,7 @@ html, body {
 /* Settings */
 .settings-shell {
   display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: var(--space-8);
+  grid-template-columns: var(--settings-vtab-w, 200px) 4px 1fr;
   min-height: 0;
 }
 .settings-pane { display: flex; flex-direction: column; gap: var(--space-4); }

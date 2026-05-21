@@ -1,27 +1,23 @@
-//! End-to-end integration tests against the real `/home/code/Production` tree.
+//! End-to-end integration tests. These exercise a real on-disk project tree
+//! rather than constructed fixtures.
 //!
-//! These tests intentionally don't construct fixtures — they exercise the
-//! production filesystem so we'd notice if the backend silently regressed on
-//! the user's actual layout. If you're running on a different machine, set
-//! `PRODPILOT_TEST_ROOT` to a parent directory containing at least one project
-//! with a `.git` repo or a `pyproject.toml`/`Cargo.toml`/`package.json`.
+//! Set `PRODPILOT_TEST_ROOT` to a parent directory containing at least one
+//! project with a `.git`, `pyproject.toml`, `Cargo.toml`, or `package.json`.
+//! If unset, the tests print a skip notice and pass.
 
 use prodpilot_lib::test_api::{agents_list, packages_report, redundancy_report, scan_root};
 use std::path::PathBuf;
 
-fn root() -> PathBuf {
-    std::env::var("PRODPILOT_TEST_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/home/code/Production"))
+fn root() -> Option<PathBuf> {
+    std::env::var("PRODPILOT_TEST_ROOT").ok().map(PathBuf::from)
 }
 
 #[test]
 fn scans_production_root() {
-    let r = root();
-    if !r.is_dir() {
-        eprintln!("skipping: {} not a directory", r.display());
-        return;
-    }
+    let r = match root() {
+        Some(p) if p.is_dir() => p,
+        _ => { eprintln!("skipping: PRODPILOT_TEST_ROOT not set or not a directory"); return; }
+    };
     let projects = scan_root(&r).expect("scan should succeed");
     println!("scanned {} projects from {}", projects.len(), r.display());
     assert!(!projects.is_empty(), "expected at least one project under {}", r.display());
@@ -40,10 +36,14 @@ fn scans_production_root() {
 }
 
 #[test]
-fn claude_sessions_discovery_for_prodpilot() {
-    // The current development session itself created sessions under
-    // ~/.claude/projects/-home-code-Production. Verify discovery surfaces them.
-    let target = PathBuf::from("/home/code/Production");
+fn claude_sessions_discovery_runs() {
+    // Verifies the discovery code path works against whichever root the
+    // tester provided. If there happen to be no .jsonl files for that root
+    // (i.e., no Claude Code conversations recorded), the test still passes.
+    let target = match root() {
+        Some(p) if p.is_dir() => p,
+        _ => { eprintln!("skipping: PRODPILOT_TEST_ROOT not set"); return; }
+    };
     let sessions = match agents_list(&target) {
         Ok(s) => s,
         Err(e) => {
@@ -53,7 +53,7 @@ fn claude_sessions_discovery_for_prodpilot() {
     };
     println!("found {} Claude sessions for {}", sessions.len(), target.display());
     if sessions.is_empty() {
-        eprintln!("note: no sessions found — possibly running in a clean env");
+        eprintln!("note: no sessions found (clean env)");
         return;
     }
     let first = &sessions[0];
@@ -64,8 +64,10 @@ fn claude_sessions_discovery_for_prodpilot() {
 
 #[test]
 fn packages_does_not_panic_on_random_project() {
-    let r = root();
-    if !r.is_dir() { return; }
+    let r = match root() {
+        Some(p) if p.is_dir() => p,
+        _ => { eprintln!("skipping"); return; }
+    };
     let projects = scan_root(&r).expect("scan");
     if projects.is_empty() { return; }
     // Run packages::report on each project; we don't require any to have a
@@ -81,8 +83,10 @@ fn packages_does_not_panic_on_random_project() {
 
 #[test]
 fn redundancy_report_runs_end_to_end() {
-    let r = root();
-    if !r.is_dir() { return; }
+    let r = match root() {
+        Some(p) if p.is_dir() => p,
+        _ => { eprintln!("skipping"); return; }
+    };
     let projects = scan_root(&r).expect("scan");
     let report = redundancy_report(&projects).expect("redundancy report");
     println!(

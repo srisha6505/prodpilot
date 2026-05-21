@@ -341,6 +341,28 @@ interface ThemeTileProps {
   size?: 'sm' | 'md';
 }
 
+interface ResizeHandleProps {
+  onMouseDown: (e: React.MouseEvent) => void;
+  onDoubleClick?: () => void;
+  /** Visual orientation; horizontal splitter (drag left/right) is default. */
+  orientation?: 'vertical' | 'horizontal';
+  className?: string;
+}
+
+/** Thin column with a col-resize cursor; drag to resize parent grid columns. */
+export function ResizeHandle({ onMouseDown, onDoubleClick, orientation = 'vertical', className = '' }: ResizeHandleProps) {
+  return (
+    <div
+      className={`resize-handle resize-handle-${orientation} ${className}`.trim()}
+      onMouseDown={onMouseDown}
+      onDoubleClick={onDoubleClick}
+      role="separator"
+      aria-orientation={orientation}
+      title="Drag to resize · Double-click to reset"
+    />
+  );
+}
+
 export function ThemeTile({ theme, active, onSelect, size = 'md' }: ThemeTileProps) {
   return (
     <button

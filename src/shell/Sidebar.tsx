@@ -82,9 +82,7 @@ export function Sidebar({
 
         <div className="sidebar-section-label">Starred</div>
         {starred.length === 0 ? (
-          <div style={{ padding: '4px 16px 8px', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-            No starred projects yet.
-          </div>
+          <div className="sidebar-empty">No starred projects yet.</div>
         ) : (
           starred.map((p) =>
             item(`proj:${p.name}`, <ProjectMark name={p.name} size={18} />, p.name, { starTrail: true }),

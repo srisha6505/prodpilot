@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Encode an absolute filesystem path to the directory name Claude uses under
 /// `~/.claude/projects/`. Replaces every `/` with `-`, keeping the leading
-/// dash, e.g. `/home/code/Production/foo` → `-home-code-Production-foo`.
+/// dash, e.g. `/home/user/projects/foo` becomes `-home-user-projects-foo`.
 pub fn encode_path(abs: &Path) -> String {
     abs.to_string_lossy().replace('/', "-")
 }
@@ -148,8 +148,8 @@ mod tests {
     #[test]
     fn encode_roundtrip() {
         assert_eq!(
-            encode_path(Path::new("/home/code/Production/echonote")),
-            "-home-code-Production-echonote"
+            encode_path(Path::new("/home/user/projects/echonote")),
+            "-home-user-projects-echonote"
         );
     }
 

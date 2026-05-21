@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Icon } from '../components/icons';
 import {
-  Badge, Button, IconButton, Segmented, ThemeTile, THEMES, Toggle,
+  Badge, Button, IconButton, ResizeHandle, Segmented, ThemeTile, THEMES, Toggle,
 } from '../components/primitives';
 import { ipc } from '../lib/ipc';
+import { useDragWidth } from '../lib/useDragWidth';
 import type { Config } from '../lib/types';
 
 type Toaster = (t: { kind: 'info' | 'success' | 'err' | 'warn'; text: string }) => void;
@@ -12,6 +13,7 @@ interface Props { onToast?: Toaster }
 
 export function ScreenSettings({ onToast }: Props) {
   const [section, setSection] = useState('roots');
+  const vtabs = useDragWidth({ storageKey: 'pp_settings_vtab_w', min: 140, max: 320, defaultWidth: 200 });
 
   const sections = [
     { value: 'roots',   label: 'Roots',   icon: 'folder' },
@@ -24,7 +26,7 @@ export function ScreenSettings({ onToast }: Props) {
   return (
     <div>
       <h1 className="h1" style={{ marginBottom: 24 }}>Settings</h1>
-      <div className="settings-shell">
+      <div className="settings-shell" style={{ '--settings-vtab-w': `${vtabs.width}px` } as CSSProperties}>
         <div className="vtabs">
           {sections.map((s) => (
             <div
@@ -38,7 +40,9 @@ export function ScreenSettings({ onToast }: Props) {
           ))}
         </div>
 
-        <div className="settings-pane">
+        <ResizeHandle onMouseDown={vtabs.startDrag} onDoubleClick={vtabs.reset} />
+
+        <div className="settings-pane" style={{ paddingLeft: 'var(--space-3)' }}>
           {section === 'roots'   && <SettingsRoots   onToast={onToast} />}
           {section === 'editors' && <SettingsEditors onToast={onToast} />}
           {section === 'agents'  && <SettingsAgents  onToast={onToast} />}
@@ -396,7 +400,7 @@ function SettingsAbout({ onToast }: Props) {
         <div className="settings-row">
           <div className="label-block">
             <div className="l">Source</div>
-            <div className="sub mono">github.com/code-srisha/prodpilot</div>
+            <div className="sub mono">github.com/srisha6505/prodpilot</div>
           </div>
         </div>
         <div className="settings-row">

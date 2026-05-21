@@ -1,11 +1,11 @@
 [package]
 name = "prodpilot"
 version = "0.1.0"
-description = "Polyglot project dashboard for /home/code/Production"
-authors = ["code.srisha@gmail.com"]
+description = "Polyglot project dashboard with git, package, and agent introspection"
+authors = ["srisha6505"]
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/code-srisha/prodpilot"
+repository = "https://github.com/srisha6505/prodpilot"
 
 [lib]
 name = "prodpilot_lib"
@@ -52,15 +52,18 @@ once_cell = "1"
 # import parsing (regex-based for now; tree-sitter is a Phase 4 upgrade)
 regex = "1"
 
+[dev-dependencies]
+tempfile = "3"
+
 [package.metadata.deb]
-maintainer = "code.srisha@gmail.com"
-copyright = "2026, code.srisha@gmail.com"
+maintainer = "srisha6505"
+copyright = "2026, srisha6505"
 license-file = ["../LICENSE", "0"]
 extended-description = """\
 A Linux-first polyglot project dashboard. Indexes every project under a
 configured root and surfaces git status, installed-package intelligence,
 zombie deps, and resumable agent sessions, with one-click open into
-editor + terminal + resumed Claude conversation."""
+editor and terminal."""
 section = "devel"
 priority = "optional"
 assets = [

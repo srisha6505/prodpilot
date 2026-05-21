@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import { Icon } from '../components/icons';
 import {
-  Badge, Button, Chip, IconButton, ProjectMark, Select, Tabs, Toggle,
+  Badge, Button, Chip, IconButton, ProjectMark, ResizeHandle, Select, Tabs, Toggle,
 } from '../components/primitives';
 import { ipc } from '../lib/ipc';
+import { useDragWidth } from '../lib/useDragWidth';
 import type {
   AgentSession,
   DiffLine,
@@ -86,6 +87,7 @@ function GitTab({ project, commits, files }: { project: UIProject; commits: UICo
   const [diff, setDiff] = useState<DiffLine[]>([]);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
+  const gitFiles = useDragWidth({ storageKey: 'pp_git_files_w', min: 200, max: 600, defaultWidth: 320 });
 
   useEffect(() => {
     setActiveFile(files[0]?.path || null);
@@ -132,7 +134,7 @@ function GitTab({ project, commits, files }: { project: UIProject; commits: UICo
           <div className="body">No modified, staged, or untracked files.</div>
         </div>
       ) : (
-        <div className="git-split">
+        <div className="git-split" style={{ '--git-files-w': `${gitFiles.width}px` } as CSSProperties}>
           <div className="git-files">
             <header>Changed files ({files.length})</header>
             <ul>
@@ -155,7 +157,14 @@ function GitTab({ project, commits, files }: { project: UIProject; commits: UICo
               ))}
             </ul>
           </div>
-          <div className="git-handle" aria-hidden="true" />
+          <div
+            className="git-handle"
+            onMouseDown={gitFiles.startDrag}
+            onDoubleClick={gitFiles.reset}
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize · Double-click to reset"
+          />
           <div className="git-diff">
             <header>{activeFile || 'No file selected'}</header>
             <div className="diff-body">
@@ -534,6 +543,7 @@ export function ScreenProject({ project, onToggleStar, onOpen, onToast }: Props)
   const [tab, setTab] = useState('git');
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const vtabs = useDragWidth({ storageKey: 'pp_project_vtab_w', min: 140, max: 360, defaultWidth: 200 });
 
   useEffect(() => { setTab('git'); }, [project.name]);
 
@@ -601,7 +611,7 @@ export function ScreenProject({ project, onToggleStar, onOpen, onToast }: Props)
         </div>
       </div>
 
-      <div className="subview">
+      <div className="subview" style={{ '--vtab-w': `${vtabs.width}px` } as CSSProperties}>
         <div className="vtabs">
           {tabs.map((t) => (
             <div
@@ -615,7 +625,9 @@ export function ScreenProject({ project, onToggleStar, onOpen, onToast }: Props)
           ))}
         </div>
 
-        <div style={{ minWidth: 0 }}>
+        <ResizeHandle onMouseDown={vtabs.startDrag} onDoubleClick={vtabs.reset} />
+
+        <div className="subview-content">
           {detailError && (
             <div style={{
               padding: 12,

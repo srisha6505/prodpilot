@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Sidebar, TopBar } from './shell/Sidebar';
 import { Toaster } from './Toaster';
 import { ScreenProjects } from './screens/ScreenProjects';
@@ -7,9 +7,10 @@ import { ScreenRedundancy } from './screens/ScreenRedundancy';
 import { ScreenSettings } from './screens/ScreenSettings';
 import { CommandPalette } from './CommandPalette';
 import { Icon } from './components/icons';
-import { Button, THEMES } from './components/primitives';
+import { Button, ResizeHandle, THEMES } from './components/primitives';
 import { adaptProjects } from './lib/adapt';
 import { ipc } from './lib/ipc';
+import { useDragWidth } from './lib/useDragWidth';
 import type { Route, Toast, UIProject, ProjectSummary, UserState } from './lib/types';
 
 function relativeAgo(iso: string | null): string {
@@ -25,9 +26,26 @@ function relativeAgo(iso: string | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2.0;
+const ZOOM_STEP = 0.1;
+const roundZoom = (n: number) => Math.round(n * 10) / 10;
+const clampZoom = (n: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, roundZoom(n)));
+
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'projects' });
+  // Always start expanded. ⌘B toggle is session-only; persisting it caused
+  // a frustrating stuck-collapsed state across reinstalls.
   const [collapsed, setCollapsed] = useState(false);
+  const sidebar = useDragWidth({ storageKey: 'pp_sidebar_w', min: 180, max: 480, defaultWidth: 240 });
+
+  // One-time cleanup: scrub any persisted collapsed state from prior builds.
+  useEffect(() => {
+    try {
+      localStorage.removeItem('pp_sidebar_collapsed');
+      localStorage.removeItem('pp_sidebar_collapsed_v2');
+    } catch { /* ignore */ }
+  }, []);
   const [paletteOpen, setPalette] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [indexedAt, setIndexedAt] = useState<string | null>(null);
@@ -36,6 +54,13 @@ export default function App() {
   const [userState, setUserState] = useState<UserState>({ starred: [], labels: {}, last_opened: [] });
   const [loadError, setLoadError] = useState<string | null>(null);
   const stateDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [zoom, setZoom] = useState<number>(() => {
+    try {
+      const v = parseFloat(localStorage.getItem('pp_zoom') || '1');
+      if (!Number.isNaN(v) && v >= ZOOM_MIN && v <= ZOOM_MAX) return roundZoom(v);
+    } catch { /* ignore */ }
+    return 1;
+  });
   const [theme, setTheme] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('pp_theme');
@@ -51,6 +76,13 @@ export default function App() {
     try { localStorage.setItem('pp_theme', theme); } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent('pp:theme', { detail: theme }));
   }, [theme]);
+
+  // Apply zoom — `zoom` is non-standard but widely supported in webkit
+  // (which is what Tauri uses on Linux/macOS). Persisted across runs.
+  useEffect(() => {
+    (document.documentElement.style as unknown as { zoom: string }).zoom = String(zoom);
+    try { localStorage.setItem('pp_zoom', String(zoom)); } catch { /* ignore */ }
+  }, [zoom]);
 
   const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).slice(2);
@@ -152,6 +184,20 @@ export default function App() {
     }
   }, [projects, pushToast]);
 
+  const zoomBy = useCallback((delta: number) => {
+    setZoom((z) => {
+      const next = clampZoom(z + delta);
+      if (next !== z) pushToast({ kind: 'info', text: `Zoom: ${Math.round(next * 100)}%` });
+      return next;
+    });
+  }, [pushToast]);
+  const resetZoom = useCallback(() => {
+    setZoom((z) => {
+      if (z !== 1) pushToast({ kind: 'info', text: 'Zoom: 100%' });
+      return 1;
+    });
+  }, [pushToast]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
@@ -163,6 +209,10 @@ export default function App() {
       if (meta && e.key === ',')               { e.preventDefault(); setRoute({ name: 'settings' }); return; }
       if (meta && e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); refresh(); return; }
       if (meta && e.key.toLowerCase() === 'r') { e.preventDefault(); refresh(); return; }
+      // Chrome-style zoom: Ctrl/Cmd + = | + | - | _ | 0
+      if (meta && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomBy(ZOOM_STEP);   return; }
+      if (meta && (e.key === '-' || e.key === '_')) { e.preventDefault(); zoomBy(-ZOOM_STEP);  return; }
+      if (meta && e.key === '0')                    { e.preventDefault(); resetZoom();        return; }
       if (meta && /^[1-9]$/.test(e.key)) {
         e.preventDefault();
         const idx = parseInt(e.key, 10) - 1;
@@ -173,20 +223,35 @@ export default function App() {
       if (e.key === 'Escape' && paletteOpen) { setPalette(false); return; }
       if (!inEditable && !meta && e.key === '?') {
         e.preventDefault();
-        pushToast({ kind: 'info', text: 'Shortcuts: ⌘K palette · ⌘B sidebar · ⌘, settings · ⌘R refresh · ⌘1–9 recent · Esc close' });
+        pushToast({ kind: 'info', text: 'Shortcuts: ⌘K palette · ⌘B sidebar · ⌘, settings · ⌘R refresh · ⌘1–9 recent · ⌘± zoom · ⌘0 reset · Esc close' });
+      }
+    };
+    // Also handle scroll-wheel zoom: Ctrl+wheel
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomBy(e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP);
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [projects, paletteOpen, refresh, pushToast]);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('wheel', onWheel);
+    };
+  }, [projects, paletteOpen, refresh, pushToast, zoomBy, resetZoom]);
 
   const recents = useMemo(() => projects.slice(0, 5), [projects]);
   const starred = useMemo(() => projects.filter((p) => p.starred), [projects]);
   const currentProject = route.name === 'project' ? projects.find((p) => p.name === route.params.name) : null;
   const indexedAgo = relativeAgo(indexedAt);
 
+  const appStyle = {
+    '--sidebar-w': `${collapsed ? 56 : sidebar.width}px`,
+  } as CSSProperties;
+
   return (
-    <div className={`app ${collapsed ? 'is-collapsed' : ''}`}>
+    <div className={`app ${collapsed ? 'is-collapsed' : ''}`} style={appStyle}>
       <Sidebar
         route={route}
         onNavigate={setRoute}
@@ -198,6 +263,8 @@ export default function App() {
         onRefresh={refresh}
         indexedAgo={indexedAgo}
       />
+
+      <ResizeHandle onMouseDown={sidebar.startDrag} onDoubleClick={sidebar.reset} />
 
       <div className="main">
         <TopBar
